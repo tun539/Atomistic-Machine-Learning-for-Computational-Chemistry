@@ -21,6 +21,8 @@ jobs:
   sync:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.sync && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.refresh.outputs.changed }}
     permissions:
       contents: write
     steps:
@@ -31,7 +33,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: bash automation/sync-upstream.sh
+      - name: Merge eligible upstream data
+        id: refresh
+        run: |
+          before=$(git rev-parse HEAD)
+          bash automation/sync-upstream.sh
+          if [[ "$before" == "$(git rev-parse HEAD)" ]]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Report sync result
         if: always()
         run: |
@@ -39,7 +50,7 @@ jobs:
           echo '[Compare upstream](https://github.com/tun539/Atomistic-Machine-Learning-for-Computational-Chemistry/compare/main...Eipgen:Atomistic-Machine-Learning-for-Computational-Chemistry:main)' >> "$GITHUB_STEP_SUMMARY"
   build:
     needs: sync
-    if: always() && (needs.sync.result == 'success' || needs.sync.result == 'skipped')
+    if: always() && (needs.sync.result == 'skipped' || (needs.sync.result == 'success' && needs.sync.outputs.changed == 'true'))
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -78,7 +89,7 @@ jobs:
       - id: deploy
         uses: actions/deploy-pages@v4
   calculator:
-    if: github.event_name != 'schedule'
+    if: github.event_name == 'push' || github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && !inputs.sync)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

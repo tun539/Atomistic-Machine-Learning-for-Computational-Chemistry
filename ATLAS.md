@@ -37,10 +37,10 @@ A record identifies a combination of catalogue name and primary URL. Repeated li
 |---|---|---|
 | Pull request | Parse every entry, run regression checks, compile the embedded JavaScript and produce a downloadable offline build | Review the proposed scientific descriptions |
 | Push to main | Rebuild JSON, CSV, HTML and publish the tested catalogue to GitHub Pages | Investigate a failed check or deployment |
-| Tuesday at 01:23 UTC (08:23 in Viet Nam), or **Run workflow** | Fetch upstream and merge eligible catalogue edits. Skip a no-change merge. Build and publish the resulting revision. | Review conflicts, non-catalogue files or a failed validation |
+| Tuesday at 01:23 UTC (08:23 in Viet Nam), or **Run workflow** | Fetch upstream and merge eligible catalogue edits. If upstream is current, skip the merge, index rebuild and deployment. Publish only a changed revision. | Review conflicts, non-catalogue files or a failed validation |
 | First Sunday of the month or manual link check | Run the inherited outbound-link checker independently of ordinary edits | Inspect the upstream site before treating a blocked request as a broken link |
 
-The synchronization job accepts upstream edits limited to README.md, Markdown files under compareinfo and words-to-ignore.txt. It validates the merged tree before committing and uses a normal fast-forward-only push from its local merged commit. Concurrent edits cannot be overwritten. On failure the main branch and previously published site remain available. Review upstream changes in a separate branch, then rerun the workflow. When forking again, enable Actions and select **GitHub Actions** as the Pages source.
+The synchronization job accepts upstream edits limited to README.md, Markdown files under compareinfo and words-to-ignore.txt. It validates the merged tree before committing and uses a normal fast-forward-only push from its local merged commit. Concurrent edits cannot be overwritten. On failure the main branch and previously published site remain available. Review upstream changes in a separate branch, then rerun the workflow. To rebuild the current revision manually, uncheck **Check upstream before publishing** in the workflow form. When forking again, enable Actions and select **GitHub Actions** as the Pages source.
 
 ## Calculator preflight for a dry lab
 
