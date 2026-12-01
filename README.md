@@ -1,4 +1,7 @@
 # Atomistic Machine Learning for Computational Chemistry
+
+**[Open Model Finder](https://tun539.github.io/Atomistic-Machine-Learning-for-Computational-Chemistry/) | [Offline search, exports and automation](ATLAS.md)**
+
 [![Check Markdown links](https://github.com/DiracMD/Neural-Network-Models-for-chemistry/actions/workflows/main.yml/badge.svg)](https://github.com/DiracMD/Neural-Network-Models-for-chemistry/actions/workflows/main.yml)
 
 A curated collection of atomistic machine-learning models and methods for computational chemistry.

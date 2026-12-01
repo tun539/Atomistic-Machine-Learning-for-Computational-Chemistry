@@ -1,0 +1,93 @@
+name: Atlas build and publish
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      sync:
+        type: boolean
+        description: Check upstream before publishing
+        default: true
+  schedule:
+    - cron: '23 1 * * 2'
+permissions:
+  contents: read
+concurrency:
+  group: atlas-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.sync && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: bash automation/sync-upstream.sh
+      - name: Report sync result
+        if: always()
+        run: |
+          echo 'Upstream changes to executable files, licensing, conflicts or validation failures require maintainer review.' >> "$GITHUB_STEP_SUMMARY"
+          echo '[Compare upstream](https://github.com/tun539/Atomistic-Machine-Learning-for-Computational-Chemistry/compare/main...Eipgen:Atomistic-Machine-Learning-for-Computational-Chemistry:main)' >> "$GITHUB_STEP_SUMMARY"
+  build:
+    needs: sync
+    if: always() && (needs.sync.result == 'success' || needs.sync.result == 'skipped')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.sync.result == 'success' && 'main' || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m unittest discover -s tests -v
+      - run: python -m atlas check
+      - run: python -m atlas build
+      - run: node tests/check-js.cjs
+      - run: bash tests/check-sync.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: offline-atlas
+          path: build/
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        with:
+          path: build/
+  publish:
+    needs: [sync, build]
+    if: always() && needs.build.result == 'success' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4
+  calculator:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r examples/requirements.txt
+      - run: python examples/force_audit.py --out atlas-audit.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: copper-force-audit
+          path: atlas-audit.json
