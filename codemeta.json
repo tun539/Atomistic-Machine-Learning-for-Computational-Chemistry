@@ -1,0 +1,25 @@
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareSourceCode",
+  "name": "Atomistic & Quantum Studio",
+  "description": "Zero-cold-start atomistic ML potential atlas, 8-mode vibronic & uMLIP simulator, 7-oracle drylab verifier (ASE, PySCF, QuTiP, pymatgen, RDKit, Biopython, PyBaMM), and 100x token-efficient MCP server.",
+  "codeRepository": "https://github.com/tun539/Atomistic-Machine-Learning-for-Computational-Chemistry",
+  "url": "https://tun539.github.io/Atomistic-Machine-Learning-for-Computational-Chemistry/",
+  "programmingLanguage": ["Python", "JavaScript"],
+  "runtimePlatform": ["Python >= 3.10", "Browser Static SPA"],
+  "license": "https://opensource.org/licenses/MIT",
+  "version": "0.3.0",
+  "keywords": [
+    "MLIP",
+    "uMLIP",
+    "MACE",
+    "SevenNet",
+    "QuTiP",
+    "PySCF",
+    "ASE",
+    "pymatgen",
+    "RDKit",
+    "Biopython",
+    "PyBaMM"
+  ]
+}
