@@ -1,0 +1,15 @@
+_site/
+.venv/
+__pycache__/
+*.pyc
+*.egg-info/
+data/catalog_sources.md
+data/compare.md
+data/words-to-ignore.txt
+node_modules/
+notebooks/
+studio/app.js
+studio/studio.css
+studio/index.html
+studio/favicon.svg
+docs/assets/

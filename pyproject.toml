@@ -1,0 +1,49 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "atomistic-quantum-studio"
+version = "0.3.0"
+description = "Interactive Atomistic Machine Learning, Vibronic Quantum Dynamics & 7-Oracle Drylab Studio"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.26", "scipy>=1.11"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+science = [
+  "ase>=3.23",
+  "pyscf>=2.6",
+  "qutip>=5.0",
+  "pymatgen>=2024.8",
+  "rdkit>=2024.3",
+  "biopython>=1.84",
+  "pybamm>=24.5",
+]
+
+[project.scripts]
+qas = "atomistic_studio.cli:main"
+atlas = "atomistic_studio.cli:main"
+qas-mcp = "atomistic_studio.mcp_server:main"
+
+[project.urls]
+Homepage = "https://tun539.github.io/Atomistic-Machine-Learning-for-Computational-Chemistry/"
+Repository = "https://github.com/tun539/Atomistic-Machine-Learning-for-Computational-Chemistry"
+Issues = "https://github.com/tun539/Atomistic-Machine-Learning-for-Computational-Chemistry/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py310"
+src = ["src", "scripts", "evidence", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I"]
+ignore = ["E402", "E501"]

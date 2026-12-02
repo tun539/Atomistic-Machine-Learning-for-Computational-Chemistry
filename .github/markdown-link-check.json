@@ -1,0 +1,10 @@
+{
+  "ignorePatterns": [
+    { "pattern": "^https://www\\.nature\\.com/" },
+    { "pattern": "^https://phys\\.org/" },
+    { "pattern": "^https://www\\.u-tokyo\\.ac\\.jp/" }
+  ],
+  "retryOn429": true,
+  "retryCount": 3,
+  "timeout": "15s"
+}

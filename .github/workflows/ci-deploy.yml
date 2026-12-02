@@ -1,0 +1,92 @@
+name: CI & Deploy Studio
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core-fast:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install & lint & test
+        run: |
+          pip install -e ".[dev]"
+          ruff check .
+          pytest -q
+          qas map --agent
+          qas sim vqe_ansatz --agent
+          python -m atlas check
+          bash tests/test_sync.sh
+
+  science-verifiers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install scientific oracles
+        run: |
+          pip install -e .
+          pip install -r evidence/requirements.txt
+      - name: Run 7 scientific oracle verifiers
+        run: python evidence/verify_science.py
+
+  web-and-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build static studio & run JS + Chrome CDP tests
+        run: |
+          pip install -e .
+          python scripts/build_site.py --out _site
+          node --check studio/app.js
+          node tests/test_web.cjs
+          node scripts/verify_live_chrome.cjs _site
+      - name: Upload _site Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - name: Upload offline studio zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: atomistic-studio-offline
+          path: _site/atomistic-studio-offline.zip
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [core-fast, science-verifiers, web-and-browser]
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
