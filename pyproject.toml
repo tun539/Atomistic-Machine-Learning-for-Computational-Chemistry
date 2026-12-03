@@ -9,18 +9,18 @@ description = "Interactive Atomistic Machine Learning, Vibronic Quantum Dynamics
 readme = "README.md"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
-dependencies = ["numpy>=1.26", "scipy>=1.11"]
+dependencies = ["numpy>=1.26", "scipy>=1.13"]
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.6"]
 science = [
   "ase>=3.23",
-  "pyscf>=2.6",
+  "pyscf>=2.7,<3",
   "qutip>=5.0",
-  "pymatgen>=2024.8",
+  "pymatgen>=2024.8.9",
   "rdkit>=2024.3",
-  "biopython>=1.84",
-  "pybamm>=24.5",
+  "biopython>=1.83",
+  "pybamm>=25.6.0",
 ]
 
 [project.scripts]

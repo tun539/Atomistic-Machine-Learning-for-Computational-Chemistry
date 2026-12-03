@@ -9,12 +9,10 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   core-fast:
@@ -46,9 +44,7 @@ jobs:
           python-version: "3.11"
           cache: pip
       - name: Install scientific oracles
-        run: |
-          pip install -e .
-          pip install -r evidence/requirements.txt
+        run: pip install -e . -r evidence/requirements.txt
       - name: Run 7 scientific oracle verifiers
         run: python evidence/verify_science.py
 
@@ -83,6 +79,9 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     needs: [core-fast, science-verifiers, web-and-browser]
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
