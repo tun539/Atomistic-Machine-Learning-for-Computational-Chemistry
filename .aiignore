@@ -3,9 +3,17 @@ _site/
 __pycache__/
 *.pyc
 *.egg-info/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+dist/
+build/
+*.zip
+README.md
 data/catalog_sources.md
 data/compare.md
 data/words-to-ignore.txt
+llms.txt
 node_modules/
 notebooks/
 studio/app.js

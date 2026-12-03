@@ -1,7 +1,5 @@
 """Compile Studio, 8 sims, slimmed bundle, llms.txt & offline ZIP."""
 
-from __future__ import annotations
-
 import argparse
 import json
 import re
@@ -13,62 +11,52 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT / "src") not in sys.path:
-    sys.path.insert(0, str(ROOT / "src"))
+sys.path.insert(0, str(ROOT / "src"))
 
-from atomistic_studio.catalog import (
-    bibtex_text,
-    build_catalog_bundle,
-    compact_json,
-    csv_text,
-)
-from atomistic_studio.registry import LIVE_URL, REPO_URL, SIM_META, SOURCES
-from atomistic_studio.sims import run_all_sims
+from atomistic_studio import catalog as cat_m
+from atomistic_studio import registry as reg
 
-STUDIO, ASSET_RE = ROOT / "studio", re.compile(r'((?:href|src)=["\'])([^"\'?#]+\.(?:css|js))(["\'])')
+ST, AR = ROOT / "studio", re.compile(r'((?:href|src)=["\'])([^"\'?#]+\.(?:css|js))(["\'])')
 
 
-def _rev() -> str:
-    try:
-        return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True, stderr=subprocess.DEVNULL).strip()
-    except (subprocess.SubprocessError, OSError):
-        return "local"
-
-
-def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--out", type=Path, default=ROOT / "_site")
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", type=Path)
     ap.add_argument("--source", type=Path, default=ROOT / "data" / "catalog_sources.md")
+    ap.add_argument("--update-readme", action="store_true")
     a = ap.parse_args(argv)
-    out = a.out.resolve()
-    if out in {ROOT, STUDIO}:
-        ap.error("Bad --out directory")
+    try:
+        rev = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True, stderr=subprocess.DEVNULL).strip()
+    except (subprocess.SubprocessError, OSError):
+        rev = "local"
+    cat = cat_m.build_catalog_bundle(a.source, rev)
+    rs, cnt, sha, cj, lu = cat["records"], cat["count"], cat["source_sha256"], cat_m.compact_json, reg.LIVE_URL
+    if a.update_readme:
+        rp, s, e = ROOT / "README.md", "<!-- CATALOG:START -->", "<!-- CATALOG:END -->"
+        t = rp.read_text(encoding="utf-8")
+        if (i := t.find(s)) < 0 or (j := t.find(e)) < i:
+            raise ValueError("Missing markers")
+        rp.write_text(f"{t[:i + len(s)]}\n{cat_m.render_readme_catalog(rs, lu).strip()}\n{t[j:]}", encoding="utf-8")
+        print(f"Updated README.md ({cnt})")
+        if a.out is None:
+            return 0
+
+    from atomistic_studio.sims import run_all_sims
+
+    out = (a.out or ROOT / "_site").resolve()
+    if out in {ROOT, ST}:
+        ap.error("Bad --out")
     shutil.rmtree(out, ignore_errors=True)
-    out.mkdir(parents=True, exist_ok=True)
+    shutil.copytree(ST, out, ignore=shutil.ignore_patterns("index.html"))
 
-    rev = _rev()
-    cat, sims = build_catalog_bundle(a.source, rev), run_all_sims()
-    prd = json.loads((STUDIO / "prds" / "benchmarks.prd.json").read_text(encoding="utf-8"))
-    for f in sorted(STUDIO.rglob("*")):
-        if f.is_file() and f.suffix in {".html", ".css", ".js", ".json", ".svg"}:
-            d = out / f.relative_to(STUDIO)
-            d.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(f, d)
-
-    slim = {"schema": cat["schema"], "revision": rev, "source_sha256": cat["source_sha256"], "count": cat["count"], "index": cat["index"], "records": [{"id": r["id"], "name": r["name"], "url": r["url"], "kind": r["kind"], "categories": r["categories"], "tags": r["tags"], "description": r["description"], "lines": [m["line"] for m in r["mentions"]]} for r in cat["records"]]}
-    tag = rev[:8] if rev != "local" else datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
-    (out / "index.html").write_text(ASSET_RE.sub(lambda m: f"{m[1]}{m[2]}?v={tag}{m[3]}" if (out / m[2]).is_file() else m[0], (STUDIO / "index.html").read_text(encoding="utf-8").replace("__QAS_BUNDLE__", compact_json({"catalog": slim, "sims": sims, "prd": prd}).replace("<", "\\u003c"))), encoding="utf-8")
-
-    (out / "catalog.json").write_text(compact_json(cat) + "\n", encoding="utf-8")
-    (out / "catalog.csv").write_text(csv_text(cat["records"]), encoding="utf-8")
-    (out / "catalog.bib").write_text(bibtex_text(cat["records"]), encoding="utf-8")
-    (out / ".nojekyll").write_text("", encoding="utf-8")
-
-    llms = f"# Atomistic & Quantum Studio\n\n> {cat['count']} models, {len(sims)} sims, `qas-mcp`, 7 CI oracles.\n\n- Live: {LIVE_URL}\n- Repo: {REPO_URL}\n- CLI: `qas sim <id> --agent`\n\n## Sims\n" + "\n".join(f"- `{s[0]}`: {s[1]} — {s[2]}" for s in SIM_META) + "\n\n## Sources\n" + "\n".join(f"- {s['pillar']}: {s['url']}" for s in SOURCES) + "\n"
-    (out / "llms.txt").write_text(llms, encoding="utf-8")
-    (out / "llms-full.txt").write_text(llms + "\n## Metrics\n" + "\n".join(f"- `{k}`: {compact_json(v['metrics'])}" for k, v in sims.items()) + "\n", encoding="utf-8")
-    (out / "robots.txt").write_text(f"User-agent: *\nAllow: /\nSitemap: {LIVE_URL}sitemap.xml\n", encoding="utf-8")
-    (out / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' + "".join(f"  <url><loc>{LIVE_URL}{p}</loc></url>\n" for p in ("", "llms.txt", "llms-full.txt", "catalog.json")) + "</urlset>\n", encoding="utf-8")
+    sims, prd, now = run_all_sims(), json.loads((ST / "prds" / "benchmarks.prd.json").read_text(encoding="utf-8")), datetime.now(timezone.utc)
+    slim = {"schema": cat["schema"], "revision": rev, "source_sha256": sha, "count": cnt, "taxonomy": cat_m.taxonomy_tree(rs), "index": cat["index"], "records": [{k: r[k] for k in "id name url kind categories sections tags description".split()} | {"lines": [m["line"] for m in r["mentions"]]} for r in rs]}
+    tag = rev[:8] if rev != "local" else now.strftime("%Y%m%d%H%M%S")
+    llms = f"# Atomistic & Quantum Studio\n> {cnt} models, {len(sims)} sims, `qas-mcp`, 7 CI oracles.\n- Live: {lu}\n- Repo: {reg.REPO_URL}\n- CLI: `qas sim <id> --agent`\n## Sims\n" + "\n".join(f"- `{s[0]}`: {s[1]} — {s[2]}" for s in reg.SIM_META) + "\n## Sources\n" + "\n".join(f"- {s['pillar']}: {s['url']}" for s in reg.SOURCES) + "\n"
+    idx = AR.sub(lambda m: f"{m[1]}{m[2]}?v={tag}{m[3]}" if (out / m[2]).is_file() else m[0], (ST / "index.html").read_text(encoding="utf-8").replace("__QAS_BUNDLE__", cj({"catalog": slim, "sims": sims, "prd": prd}).replace("<", "\\u003c")))
+    sm = "\n".join(f"<url><loc>{lu}{p}</loc></url>" for p in ("", "llms.txt", "llms-full.txt", "catalog.json"))
+    for fn, txt in (("index.html", idx), ("catalog.json", cj(cat) + "\n"), ("catalog.csv", cat_m.csv_text(rs)), ("catalog.bib", cat_m.bibtex_text(rs)), (".nojekyll", ""), ("llms.txt", llms), ("llms-full.txt", llms + "## Metrics\n" + "\n".join(f"- `{k}`: {cj(v['metrics'])}" for k, v in sims.items()) + "\n"), ("robots.txt", f"User-agent: *\nAllow: /\nSitemap: {lu}sitemap.xml\n"), ("sitemap.xml", f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{sm}\n</urlset>\n'), ("build-info.json", cj({"revision": rev, "builtAt": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "models": cnt, "simulations": len(sims), "sourceSha256": sha}) + "\n")):
+        (out / fn).write_text(txt, encoding="utf-8")
 
     zp = out / "atomistic-studio-offline.zip"
     with ZipFile(zp, "w", ZIP_DEFLATED) as zf:
@@ -78,9 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     with ZipFile(zp) as zf:
         if bad := zf.testzip():
             raise OSError(f"Corrupt ZIP: {bad}")
-
-    (out / "build-info.json").write_text(json.dumps({"revision": rev, "builtAt": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"), "models": cat["count"], "simulations": len(sims), "sourceSha256": cat["source_sha256"]}, indent=2) + "\n", encoding="utf-8")
-    print(f"Built {cat['count']} models & {len(sims)} simulations into {out}")
+    print(f"Built {cnt} models & {len(sims)} sims into {out}")
     return 0
 
 

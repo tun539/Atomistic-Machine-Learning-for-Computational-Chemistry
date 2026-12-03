@@ -1,6 +1,4 @@
-"""Core tests: catalogue, 8 sims, MCP server, CLI, Atlas shim, and Colab notebook."""
-
-from __future__ import annotations
+"""Core tests: catalogue taxonomy, 8 sims, MCP server, CLI, Atlas shim & notebook."""
 
 import ast
 import csv
@@ -9,64 +7,45 @@ import json
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT / "src") not in sys.path:
-    sys.path.insert(0, str(ROOT / "src"))
+if (p := str(Path(__file__).resolve().parents[1] / "src")) not in sys.path:
+    sys.path.insert(0, p)
 
 from atlas import ROOT as ATLAS_ROOT
-from atomistic_studio.catalog import ROOT as PKG_ROOT
-from atomistic_studio.catalog import (
-    agent_compact,
-    bibtex_text,
-    build_inverted_index,
-    csv_text,
-    parse_catalog,
-    select_records,
-)
-from atomistic_studio.cli import main as cli_main
-from atomistic_studio.mcp_server import call_tool, handle_request
-from atomistic_studio.registry import SIM_META
-from atomistic_studio.sims import run_all_sims, sim_vibronic_mqb
+from atomistic_studio import catalog as cat
+from atomistic_studio import cli, sims
+from atomistic_studio import mcp_server as mcp
+from atomistic_studio import registry as reg
 
-SAMPLE = """### Recently added or updated models
-- [MACE](https://github.com/ACEsuit/mace) Equivariant foundation potential for energies and forces.
-## Force Field Method
-- [=Formula](https://example.org/x) </script> test."""
+SAMPLE = "### Recently added or updated models\n- [MACE](https://github.com/ACEsuit/mace) Equivariant foundation potential for energies and forces.\n## Force Field Method\n- [=Formula](https://example.org/x) </script> test."
 
 
 def test_catalog_and_notebook():
-    assert ATLAS_ROOT == PKG_ROOT
-    recs = parse_catalog(SAMPLE)
-    idx = build_inverted_index(recs)
-    assert len(select_records(recs, "equivariant forces", inverted_index=idx)) == 1
-    assert next(csv.DictReader(io.StringIO(csv_text(recs))))["name"] == "'=Formula"
-    assert "@misc{qas_mace_" in bibtex_text(recs)
-    assert agent_compact(recs, 1)["total"] == 2
-    full = parse_catalog((PKG_ROOT / "data" / "catalog_sources.md").read_text(encoding="utf-8"))
-    assert len(full) > 150
-    nb = json.loads((PKG_ROOT / "notebooks" / "Atomistic_Studio_Quickstart.ipynb").read_text(encoding="utf-8"))
+    assert ATLAS_ROOT == cat.ROOT
+    r = cat.parse_catalog(SAMPLE)
+    assert len(cat.select_records(r, "equivariant forces", inverted_index=cat.build_inverted_index(r))) == 1
+    assert next(csv.DictReader(io.StringIO(cat.csv_text(r))))["name"] == "'=Formula"
+    assert "@misc{qas_mace_" in cat.bibtex_text(r) and cat.agent_compact(r, 1)["total"] == 2
+    full = cat.parse_catalog((cat.ROOT / "data" / "catalog_sources.md").read_text(encoding="utf-8"))
+    assert len(full) > 150 and len(cat.taxonomy_tree(full)) == 7 and any(x["name"] == "FermiNet" for x in full)
+    assert len(cat.select_records(full, section="Universal")) >= 9 and "### Force Field Method" in cat.render_readme_catalog(full, reg.LIVE_URL)
+    nb = json.loads((cat.ROOT / "notebooks" / "Atomistic_Studio_Quickstart.ipynb").read_text(encoding="utf-8"))
     assert nb["nbformat"] == 4 and len(nb["cells"]) >= 2
-    for cell in nb["cells"]:
-        if cell["cell_type"] == "code":
-            code = "\n".join(line for line in cell["source"] if not line.lstrip().startswith("!"))
-            ast.parse(code)
+    for c in nb["cells"]:
+        if c["cell_type"] == "code":
+            ast.parse("\n".join(x for x in c["source"] if not x.lstrip().startswith("!")))
 
 
 def test_all_8_simulations():
-    assert len(SIM_META) == 8
-    all_s = run_all_sims()
-    assert len(all_s) == 8 and all_s["umlip_distill"]["metrics"]["rejected_soft_mode_frames"] > 0
-    assert all_s["vibronic_mqb"]["metrics"]["max_norm_error"] < 1e-11
-    assert all_s["vqe_ansatz"]["metrics"]["vqe_error_mha"] < 1e-4
-    assert all_s["langevin_md"]["metrics"]["boltzmann_l1_err"] < 0.25
-    assert 0.05 <= sim_vibronic_mqb(dephasing=0.08)["metrics"]["min_purity"] < 1.0
+    s = sims.run_all_sims()
+    m = {k: v["metrics"] for k, v in s.items()}
+    assert len(reg.SIM_META) == len(s) == 8 and m["umlip_distill"]["rejected_soft_mode_frames"] > 0
+    assert m["vibronic_mqb"]["max_norm_error"] < 1e-11 and m["vqe_ansatz"]["vqe_error_mha"] < 1e-4
+    assert m["langevin_md"]["boltzmann_l1_err"] < 0.25 and 0.05 <= sims.sim_vibronic_mqb(dephasing=0.08)["metrics"]["min_purity"] < 1.0
 
 
 def test_mcp_and_cli(capsys):
-    assert handle_request({"jsonrpc": "2.0", "id": 1, "method": "initialize"})["result"]["serverInfo"]["version"] == "0.2.0"
-    tools = handle_request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
-    assert len(tools) == 5
-    for t in tools:
-        assert len(json.dumps(call_tool(t["name"], {"sim_id": "vqe_ansatz"} if t["name"] == "qas_run_sim" else {}))) < 3000
-    assert cli_main(["map", "--agent"]) == 0 and cli_main(["check", "--agent"]) == 0 and cli_main(["sim", "battery_dfn", "--agent"]) == 0
+    assert mcp.handle_request({"jsonrpc": "2.0", "id": 1, "method": "initialize"})["result"]["serverInfo"]["version"] == "0.2.0"
+    ts = mcp.handle_request({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})["result"]["tools"]
+    assert len(ts) == 6 and all(len(json.dumps(mcp.call_tool(x["name"], {"sim_id": "vqe_ansatz"} if x["name"] == "qas_run_sim" else {}))) < 3500 for x in ts)
+    assert all(cli.main(c.split()) == 0 for c in ("map --agent", "taxonomy --agent", "search --section Universal --agent", "check --agent", "sim battery_dfn --agent"))
     assert "qas-repo-map/2" in capsys.readouterr().out

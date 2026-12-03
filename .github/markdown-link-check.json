@@ -2,7 +2,10 @@
   "ignorePatterns": [
     { "pattern": "^https://www\\.nature\\.com/" },
     { "pattern": "^https://phys\\.org/" },
-    { "pattern": "^https://www\\.u-tokyo\\.ac\\.jp/" }
+    { "pattern": "^https://www\\.u-tokyo\\.ac\\.jp/" },
+    { "pattern": "^https://img\\.shields\\.io/" },
+    { "pattern": "^https://colab\\.research\\.google\\.com/" },
+    { "pattern": "^https://tun539\\.github\\.io/Atomistic-Machine-Learning-for-Computational-Chemistry/(llms|catalog|sitemap|robots)" }
   ],
   "retryOn429": true,
   "retryCount": 3,

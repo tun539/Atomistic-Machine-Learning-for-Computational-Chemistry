@@ -1,6 +1,4 @@
-"""7-oracle scientific verifier (ASE, PySCF, QuTiP, pymatgen, RDKit, Biopython, PyBaMM)."""
-
-from __future__ import annotations
+"""7-oracle verifier: ASE, PySCF, QuTiP, pymatgen, RDKit, Biopython & PyBaMM."""
 
 import argparse
 import io
@@ -12,32 +10,32 @@ import warnings
 from pathlib import Path
 
 os.environ.setdefault("PYBAMM_DISABLE_TELEMETRY", "true")
+ROOT = Path(__file__).resolve().parents[1]
+if (p := str(ROOT / "src")) not in sys.path:
+    sys.path.insert(0, p)
+
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT / "src") not in sys.path:
-    sys.path.insert(0, str(ROOT / "src"))
-
-from atomistic_studio.sims import h2_sto3g_energies, run_all_sims, sim_vibronic_mqb
+import atomistic_studio.sims as sm
 
 
-def verify_internal() -> dict:
-    s = run_all_sims()
-    d, v = s["umlip_distill"]["metrics"], s["vibronic_mqb"]["metrics"]
-    assert len(s) == 8 and d["rejected_soft_mode_frames"] > 0 and d["force_rmse"]["uMLIP + MSD + D-opt"] <= d["force_rmse"]["Naive Uniform Grid"]
-    assert v["max_norm_error"] < 1e-11 and v["max_energy_drift"] < 1e-10 and s["vqe_ansatz"]["metrics"]["vqe_error_mha"] < 1e-4 and s["langevin_md"]["metrics"]["boltzmann_l1_err"] < 0.25 and s["battery_dfn"]["metrics"]["rmse_mv"] > s["battery_dfn"]["metrics"]["low_rate_rmse_mv"]
-    return {"sims": 8, "vqe_err_mha": s["vqe_ansatz"]["metrics"]["vqe_error_mha"], "norm_err": v["max_norm_error"]}
+def verify_internal():
+    m = {k: v["metrics"] for k, v in sm.run_all_sims().items()}
+    d, v, lm, b, q = (m[k] for k in ("umlip_distill", "vibronic_mqb", "langevin_md", "battery_dfn", "vqe_ansatz"))
+    assert len(m) == 8 and d["rejected_soft_mode_frames"] > 0 and d["force_rmse"]["uMLIP + MSD + D-opt"] <= d["force_rmse"]["Naive Uniform Grid"]
+    assert v["max_norm_error"] < 1e-11 and v["max_energy_drift"] < 1e-10 and q["vqe_error_mha"] < 1e-4 and lm["boltzmann_l1_err"] < 0.25 and b["rmse_mv"] > b["low_rate_rmse_mv"]
+    return {"sims": 8, "vqe_err_mha": q["vqe_error_mha"], "norm_err": v["max_norm_error"]}
 
 
-def _ase_fd(at, i: int, h: float = 1e-4) -> float:
-    f, x = float(at.get_forces()[i, 0]), float(at.positions[i, 0])
+def _fd(at, i, h=1e-4):
+    f, x = at.get_forces()[i, 0], at.positions[i, 0]
     at.positions[i, 0] = x + h
-    ep = float(at.get_potential_energy())
+    ep = at.get_potential_energy()
     at.positions[i, 0] = x - h
-    return abs(f + (ep - float(at.get_potential_energy())) / (2 * h))
+    return float(abs(f + (ep - at.get_potential_energy()) / (2 * h)))
 
 
-def verify_ase() -> dict:
+def verify_ase():
     from ase import Atoms
     from ase.build import bulk
     from ase.calculators.emt import EMT
@@ -46,51 +44,49 @@ def verify_ase() -> dict:
     cu, ar = bulk("Cu", "fcc", a=3.6, cubic=True).repeat((2, 2, 2)), Atoms("Ar2", [[0, 0, 0], [3.8, 0, 0]], pbc=False)
     cu.positions[0, 0] += 0.08
     cu.calc, ar.calc = EMT(), LennardJones(sigma=3.4, epsilon=0.0103, rc=10.2, smooth=False)
-    ec, ea = _ase_fd(cu, 0), _ase_fd(ar, 1)
+    ec, ea = _fd(cu, 0), _fd(ar, 1)
     assert ec < 1e-5 and ea < 1e-6
     return {"cu_err": ec, "ar_err": ea}
 
 
-def verify_pyscf() -> dict:
-    from ase import Atoms
+def verify_pyscf():
     from pyscf import fci, gto, lib, scf
 
     lib.num_threads(1)
     me = 0.0
     for d in (0.5, 0.74, 1.5, 2.5):
-        at = Atoms("H2", [(0, 0, 0), (0, 0, d)])
-        mf = scf.RHF(gto.M(atom=list(zip(at.get_chemical_symbols(), at.positions)), unit="Angstrom", basis="sto-3g", verbose=0)).run()
-        br, bf = h2_sto3g_energies(d)
+        mf = scf.RHF(gto.M(atom=f"H 0 0 0;H 0 0 {d}", basis="sto-3g", verbose=0)).run()
+        br, bf = sm.h2_sto3g_energies(d)
         assert mf.converged
-        me = max(me, abs(br - float(mf.e_tot)), abs(bf - float(fci.FCI(mf).kernel()[0])))
+        me = max(me, abs(br - mf.e_tot), abs(bf - fci.FCI(mf).kernel()[0]))
     assert me < 2e-7
-    return {"max_err_eh": me}
+    return {"max_err_eh": float(me)}
 
 
-def verify_qutip() -> dict:
+def verify_qutip():
     import qutip as qt
 
-    nv, g = 8, 0.08
-    sim = sim_vibronic_mqb(0.35, nv, g)
-    sz, sx, a = qt.tensor(qt.sigmaz(), qt.qeye(nv)), qt.tensor(qt.sigmax(), qt.qeye(nv)), qt.tensor(qt.qeye(2), qt.destroy(nv))
-    ham = 0.325 * sz + 0.55 * a.dag() * a + 0.24 * sz * (a + a.dag()) + 0.35 * sx * (a + a.dag())
-    res = qt.mesolve(ham, qt.tensor(qt.basis(2, 0), qt.basis(nv, 0)), np.array(sim["chart"]["x"]), c_ops=[math.sqrt(g) * sz], e_ops=[qt.tensor(qt.basis(2, 0) * qt.basis(2, 0).dag(), qt.qeye(nv))])
-    diff = float(np.max(np.abs(np.array(sim["chart"]["lines"][0]["y"]) - np.array(res.expect[0]))))
+    nv, g, T = 8, 0.08, qt.tensor
+    iv, s0 = qt.qeye(nv), qt.basis(2, 0)
+    sz, sx, a = T(qt.sigmaz(), iv), T(qt.sigmax(), iv), T(qt.qeye(2), qt.destroy(nv))
+    sim = sm.sim_vibronic_mqb(0.35, nv, g)
+    res = qt.mesolve(0.325 * sz + 0.55 * a.dag() * a + (0.24 * sz + 0.35 * sx) * (a + a.dag()), T(s0, qt.basis(nv, 0)), np.array(sim["chart"]["x"]), c_ops=[math.sqrt(g) * sz], e_ops=[T(s0 * s0.dag(), iv)])
+    diff = float(abs(np.array(sim["chart"]["lines"][0]["y"]) - res.expect[0]).max())
     assert diff < 2e-3
     return {"qutip_linf_diff": diff}
 
 
-def verify_pymatgen() -> dict:
+def verify_pymatgen():
     from pymatgen.core import Lattice, Structure
     from pymatgen.symmetry.analyzer import SpacegroupAnalyzer
 
     cu = Structure.from_spacegroup("Fm-3m", Lattice.cubic(3.6149), ["Cu"], [[0, 0, 0]])
-    sto = Structure.from_spacegroup("Pm-3m", Lattice.cubic(3.905), ["Sr", "Ti", "O"], [[0, 0, 0], [0.5, 0.5, 0.5], [0.5, 0.5, 0]])
-    assert SpacegroupAnalyzer(cu, 1e-4).get_space_group_number() == 225 and len(cu.get_neighbors(cu[0], 3.0)) == 12 and len(sto.get_neighbors(sto[1], 2.2)) == 6
+    st = Structure.from_spacegroup("Pm-3m", Lattice.cubic(3.905), ["Sr", "Ti", "O"], [[0, 0, 0], [0.5, 0.5, 0.5], [0.5, 0.5, 0]])
+    assert SpacegroupAnalyzer(cu, 1e-4).get_space_group_number() == 225 and len(cu.get_neighbors(cu[0], 3.0)) == 12 and len(st.get_neighbors(st[1], 2.2)) == 6
     return {"cu_cn": 12, "sto_ti_cn": 6}
 
 
-def verify_rdkit() -> dict:
+def verify_rdkit():
     from rdkit import Chem
     from rdkit.Chem import AllChem, Descriptors
 
@@ -101,52 +97,48 @@ def verify_rdkit() -> dict:
     return {"embedded": 4, "bad_valence_rejected": True}
 
 
-def verify_biopython() -> dict:
+def verify_biopython():
     from Bio.PDB import PDBParser
     from Bio.SeqUtils.ProtParam import ProteinAnalysis
 
     mw = ProteinAnalysis("MQIFVKTLTG").molecular_weight()
-    pdb = "\n".join(f"ATOM  {i:5d}  {nm:<3} ALA A   1    {x:8.3f}   0.000   0.000  1.00 20.00           {el}" for i, nm, x, el in ((1, "N", 0.0, "N"), (2, "CA", 1.458, "C"))) + "\nEND\n"
+    pdb = "ATOM      1  N   ALA A   1       0.000   0.000   0.000  1.00 20.00           N\nATOM      2  CA  ALA A   1       1.458   0.000   0.000  1.00 20.00           C\nEND\n"
     at = list(PDBParser(QUIET=True).get_structure("m", io.StringIO(pdb)).get_atoms())
     d = float(at[0] - at[1])
     assert 1100 < mw < 1200 and abs(d - 1.458) < 1e-3
     return {"ubq_n_term_mw": round(mw, 2), "n_ca_dist": round(d, 3)}
 
 
-def verify_pybamm() -> dict:
+def verify_pybamm():
     import pybamm
 
-    warnings.filterwarnings("ignore", category=UserWarning, module="pybamm")
+    warnings.filterwarnings("ignore", module="pybamm")
     tk, vk = "Time [s]", "Terminal voltage [V]"
 
-    def gap(c: float) -> float:
+    def gap(c):
         p = pybamm.ParameterValues("Chen2020")
         p["Current function [A]"] = p["Nominal cell capacity [A.h]"] * c
-        t = np.linspace(0.0, 2880.0 / c, 50)
-        s1, s2 = (pybamm.Simulation(m, parameter_values=p, solver=pybamm.CasadiSolver()).solve(t) for m in (pybamm.lithium_ion.SPM(), pybamm.lithium_ion.DFN()))
-        g = np.linspace(0.0, min(float(s1[tk].entries[-1]), float(s2[tk].entries[-1])), 40)
-        return float(np.sqrt(np.mean((np.interp(g, s1[tk].entries, s1[vk].entries) - np.interp(g, s2[tk].entries, s2[vk].entries)) ** 2)) * 1000.0)
+        s1, s2 = (pybamm.Simulation(m, parameter_values=p, solver=pybamm.CasadiSolver()).solve(np.linspace(0.0, 2880.0 / c, 50)) for m in (pybamm.lithium_ion.SPM(), pybamm.lithium_ion.DFN()))
+        g = np.linspace(0.0, min(s1[tk].entries[-1], s2[tk].entries[-1]), 40)
+        return sm._rms(np.interp(g, s1[tk].entries, s1[vk].entries) - np.interp(g, s2[tk].entries, s2[vk].entries))
 
     r1, r2 = gap(0.2), gap(2.0)
     assert r2 / max(1e-6, r1) > 2.5
     return {"rmse_02c_mv": round(r1, 2), "rmse_20c_mv": round(r2, 2)}
 
 
-ORACLES = (("ase", verify_ase), ("pyscf", verify_pyscf), ("qutip", verify_qutip), ("pymatgen", verify_pymatgen), ("rdkit", verify_rdkit), ("biopython", verify_biopython), ("pybamm", verify_pybamm))
-
-
-def main(argv: list[str] | None = None) -> int:
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--fast", action="store_true")
     ap.add_argument("--out", type=Path, default=ROOT / "build" / "evidence-summary.json")
     a = ap.parse_args(argv)
-    checks = {"internal_8_sims": verify_internal()}
+    ch = {"internal_8_sims": verify_internal()}
     if not a.fast:
-        for k, fn in ORACLES:
-            checks[k] = fn()
-            print(f"{k.upper()} PASSED -> {checks[k]}")
+        for nm in "ase pyscf qutip pymatgen rdkit biopython pybamm".split():
+            ch[nm] = globals()[f"verify_{nm}"]()
+            print(f"{nm.upper()} PASSED -> {ch[nm]}")
     a.out.parent.mkdir(parents=True, exist_ok=True)
-    a.out.write_text(json.dumps({"verdict": "PASS", "checks": checks}, indent=2) + "\n", encoding="utf-8")
+    a.out.write_text(json.dumps({"verdict": "PASS", "checks": ch}, indent=2) + "\n", encoding="utf-8")
     return 0
 
 
