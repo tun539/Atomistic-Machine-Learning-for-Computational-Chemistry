@@ -12,10 +12,9 @@ if (p := str(Path(__file__).resolve().parents[1] / "src")) not in sys.path:
 
 from atlas import ROOT as ATLAS_ROOT
 from atomistic_studio import catalog as cat
-from atomistic_studio import cli
+from atomistic_studio import cli, sims
 from atomistic_studio import mcp_server as mcp
 from atomistic_studio import registry as reg
-from atomistic_studio import sims
 
 SAMPLE = "### Recently added or updated models\n- [MACE](https://github.com/ACEsuit/mace) Equivariant foundation potential for energies and forces.\n## Force Field Method\n- [=Formula](https://example.org/x) </script> test."
 
