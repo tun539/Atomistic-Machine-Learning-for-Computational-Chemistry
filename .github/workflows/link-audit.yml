@@ -3,10 +3,12 @@ name: Documentation Link Audit
 on:
   push:
     branches: [main]
-    paths: ["README.md", "PLAY.md", "CONTRIBUTING.md", "docs/**"]
   pull_request:
-    paths: ["README.md", "PLAY.md", "CONTRIBUTING.md", "docs/**"]
+    branches: [main]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   markdown-link-check:
@@ -15,15 +17,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: gaurav-nelson/github-action-markdown-link-check@v1
         with:
-          config-file: ".github/markdown-link-check.json"
           use-quiet-mode: "yes"
-          use-verbose-mode: "yes"
-          folder-path: "docs"
-          max-depth: "2"
-      - uses: gaurav-nelson/github-action-markdown-link-check@v1
-        with:
           config-file: ".github/markdown-link-check.json"
-          use-quiet-mode: "yes"
-          use-verbose-mode: "yes"
           folder-path: "."
-          max-depth: "1"
+          max-depth: "2"
+          file-extension: ".md"

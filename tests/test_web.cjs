@@ -1,17 +1,56 @@
-'use strict';
-const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict'),{execFileSync}=require('node:child_process');
-const R=path.resolve(__dirname,'..'),S=path.join(R,'_site');
-for(const f of['studio/app.js','scripts/verify_live_chrome.cjs','tests/test_web.cjs'])execFileSync(process.execPath,['--check',path.join(R,f)]);
-assert.equal(JSON.parse(fs.readFileSync(path.join(R,'studio/prds/benchmarks.prd.json'),'utf8')).items.length,8);
-const Q=require(path.join(R,'studio/app.js'));
-assert.equal(Q.esc('<script>'),'&lt;script&gt;');
-assert.equal(Q.fmt(1.23456,2),'1.23');
-if(fs.existsSync(S)){
-const b=JSON.parse(fs.readFileSync(path.join(S,'index.html'),'utf8').match(/<script id="qas-bundle" type="application\/json">([\s\S]*?)<\/script>/)[1]);
-assert.equal(Object.keys(b.sims).length,8);assert.ok(b.catalog.count>150);
-const cat=JSON.parse(fs.readFileSync(path.join(S,'catalog.json'),'utf8'));
-assert.ok(cat.readme_sha256&&cat.source_sha256);
-for(const f of'llms.txt llms-full.txt robots.txt sitemap.xml catalog.json catalog.csv catalog.bib atomistic-studio-offline.zip'.split(' '))assert.ok(fs.existsSync(path.join(S,f)),`Missing ${f}`);
-new vm.Script(fs.readFileSync(path.join(S,'app.js'),'utf8'));
+"use strict";
+
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+
+const ROOT = path.resolve(__dirname, "..");
+const SITE = path.join(ROOT, "_site");
+
+const core = require(path.join(ROOT, "studio", "studio_core.js"));
+assert.strictEqual(core.esc('<tag attr="x">'), "&lt;tag attr=&quot;x&quot;&gt;");
+assert.strictEqual(core.fmt(3.14159, 2), "3.14");
+
+const expectedFiles = [
+  "index.html",
+  "methods.html",
+  "structure.html",
+  "evidence.html",
+  "mol3d_webgl.js",
+  "studio_core.js",
+  "studio.css",
+  "app.js",
+  "methods.js",
+  "structure.js",
+  "evidence_page.js",
+  "llms.txt",
+  "llms-full.txt",
+  "catalog.json",
+  "catalog.csv",
+  "catalog.bib",
+  "robots.txt",
+  "sitemap.xml",
+  "build-info.json",
+  "atomistic-quantum-lab-offline.zip",
+];
+
+for (const name of expectedFiles) {
+  const full = path.join(SITE, name);
+  assert.ok(fs.existsSync(full), `Missing built artifact: ${name}`);
+  assert.ok(fs.statSync(full).size > 20, `Empty built artifact: ${name}`);
 }
-console.log('Web bundle (8 sims, 8-oracle PRD, GEO artifacts) PASSED.');
+
+const buildInfo = JSON.parse(fs.readFileSync(path.join(SITE, "build-info.json"), "utf8"));
+assert.strictEqual(buildInfo.enginesCount, 7);
+assert.ok(buildInfo.blueprintsTotal >= 180, `Expected >=180 blueprints, got ${buildInfo.blueprintsTotal}`);
+assert.strictEqual(buildInfo.oraclesCount, 8);
+
+const forbidden = /https?:\/\/(?:github\.com|gitlab\.com|huggingface\.co)\/(?!tun539\/Atomistic-Quantum-Lab\b)/i;
+for (const page of ["index.html", "methods.html", "structure.html", "evidence.html", "catalog.json", "catalog.bib", "llms.txt", "llms-full.txt"]) {
+  const body = fs.readFileSync(path.join(SITE, page), "utf8");
+  assert.ok(!forbidden.test(body), `Disallowed external repo URL found in ${page}`);
+}
+
+console.log(
+  `Web bundle test PASSED (engines=${buildInfo.enginesCount}, blueprints=${buildInfo.blueprintsTotal}, oracles=${buildInfo.oraclesCount}).`
+);

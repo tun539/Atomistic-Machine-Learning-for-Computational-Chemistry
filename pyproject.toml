@@ -3,47 +3,48 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "atomistic-quantum-studio"
-version = "0.3.0"
-description = "Interactive Atomistic Machine Learning, Vibronic Quantum Dynamics & 7-Oracle Drylab Studio"
-readme = "README.md"
-license = { file = "LICENSE" }
-requires-python = ">=3.10"
-dependencies = ["numpy>=1.26", "scipy>=1.13"]
-
-[project.optional-dependencies]
-dev = ["pytest>=8", "ruff>=0.6"]
-science = [
-  "ase>=3.23",
-  "pyscf>=2.7,<3",
-  "qutip>=5.0",
-  "pymatgen>=2024.8.9",
-  "rdkit>=2024.3",
-  "biopython>=1.83",
-  "pybamm>=25.6.0",
-]
-
-[project.scripts]
-qas = "atomistic_studio.cli:main"
-atlas = "atomistic_studio.cli:main"
-qas-mcp = "atomistic_studio.mcp_server:main"
+name = "atomistic-quantum-lab"
+version = "1.0.0"
+description = "Sovereign computational chemistry, atomistic ML, quantum dynamics, and 7-oracle verification platform."
+requires-python = ">=3.9"
+license = {text = "MIT"}
+authors = [{name = "tun539"}]
+dependencies = []
 
 [project.urls]
-Homepage = "https://tun539.github.io/Atomistic-Machine-Learning-for-Computational-Chemistry/"
-Repository = "https://github.com/tun539/Atomistic-Machine-Learning-for-Computational-Chemistry"
-Issues = "https://github.com/tun539/Atomistic-Machine-Learning-for-Computational-Chemistry/issues"
+Homepage = "https://tun539.github.io/Atomistic-Quantum-Lab/"
+Repository = "https://github.com/tun539/Atomistic-Quantum-Lab"
+
+[project.scripts]
+aql = "atomistic_lab.cli:main"
+aql-mcp = "atomistic_lab.mcp_server:main"
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+]
+science = [
+    "numpy>=1.26",
+    "scipy>=1.12",
+    "ase>=3.23",
+    "pyscf>=2.6",
+    "pymatgen>=2024.8.9",
+    "rdkit>=2024.3",
+    "biopython>=1.83",
+    "pybamm>=25.6.0",
+    "qutip>=5.0",
+]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
-[tool.pytest.ini_options]
-pythonpath = ["src"]
-testpaths = ["tests"]
-
 [tool.ruff]
 target-version = "py310"
-src = ["src", "scripts", "evidence", "tests"]
+line-length = 110
 
 [tool.ruff.lint]
 select = ["E", "F", "I"]
-ignore = ["E402", "E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

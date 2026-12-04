@@ -11,7 +11,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: pages-${{ github.ref }}
+  group: aql-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
@@ -25,15 +25,16 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install & lint & test
+      - name: Install, lint, unit-test & verify 7 engines
         run: |
           pip install -e ".[dev]"
           ruff check .
           pytest -q
-          qas map --agent
-          qas sim vqe_ansatz --agent
-          python -m atlas check
-          bash tests/test_sync.sh
+          aql map --agent
+          aql engines --agent
+          aql run quantum_dft --agent
+          aql run qmmm_bio --agent
+          aql recommend battery --agent
 
   science-verifiers:
     runs-on: ubuntu-latest
@@ -43,9 +44,9 @@ jobs:
         with:
           python-version: "3.11"
           cache: pip
-      - name: Install scientific oracles
+      - name: Install 7 scientific oracles
         run: pip install -e . -r evidence/requirements.txt
-      - name: Run 7 scientific oracle verifiers
+      - name: Run 7-oracle science parity verification
         run: python evidence/verify_science.py
 
   web-and-browser:
@@ -58,11 +59,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Build static studio & run JS + Chrome CDP tests
+      - name: Build static WebGL2 studio & run JS + Chrome CDP tests
         run: |
           pip install -e .
           python scripts/build_site.py --out _site
-          node --check studio/app.js
           node tests/test_web.cjs
           node scripts/verify_live_chrome.cjs _site
       - name: Upload _site Pages artifact
@@ -72,8 +72,8 @@ jobs:
       - name: Upload offline studio zip
         uses: actions/upload-artifact@v4
         with:
-          name: atomistic-studio-offline
-          path: _site/atomistic-studio-offline.zip
+          name: atomistic-quantum-lab-offline
+          path: _site/atomistic-quantum-lab-offline.zip
 
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'

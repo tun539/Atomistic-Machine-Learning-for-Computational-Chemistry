@@ -1,18 +1,19 @@
 cff-version: 1.2.0
-title: "Atomistic & Quantum Studio: Curated uMLIP Catalog, Vibronic Quantum Dynamics & 7-Oracle Drylab"
-message: "If you use this software or curated benchmark catalog, please cite it alongside upstream Eipgen."
+title: "Atomistic Quantum Lab"
+message: "If you use this software or benchmark suite, cite this repository."
 type: software
-authors:
-  - alias: "tun539"
-    name: "Atomistic Studio Contributors"
-repository-code: "https://github.com/tun539/Atomistic-Machine-Learning-for-Computational-Chemistry"
-url: "https://tun539.github.io/Atomistic-Machine-Learning-for-Computational-Chemistry/"
+version: 1.0.0
 license: MIT
+repository-code: "https://github.com/tun539/Atomistic-Quantum-Lab"
+url: "https://tun539.github.io/Atomistic-Quantum-Lab/"
+authors:
+  - alias: tun539
+    name: "tun539"
 keywords:
-  - machine-learning-interatomic-potentials
   - computational-chemistry
   - quantum-dynamics
-  - vibronic-spectroscopy
-  - universal-potentials
-  - gsoc-2027
-version: "0.3.0"
+  - atomistic-machine-learning
+  - webgl2-3d
+  - qm-mm
+  - enhanced-sampling
+  - mcp-server

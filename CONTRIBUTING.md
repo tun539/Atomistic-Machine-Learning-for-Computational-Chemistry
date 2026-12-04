@@ -1,21 +1,27 @@
-# Contributing
+# Contributing & GSoC 2027 Guide — Atomistic Quantum Lab
 
-Contributions welcome across universal MLIP curation, quantum/vibronic solvers, drylab oracle verifiers, and lightweight UI widgets.
+This repository is engineered for zero dead-time onboarding and reproducible scientific computation across computational chemistry, materials science, biophysics, and quantum dynamics.
 
-## Architectural Rules
+## 60-Second Onboarding
 
-1. **Token & Codebase Discipline**: Keep core modules in `src/atomistic_studio/` concise, dependency-light (`numpy`, `scipy`), and free of duplicated logic. Do not bloat `studio/` with heavy frontend toolchains.
-2. **Upstream Integrity**: Model sources live in [`data/catalog_sources.md`](./data/catalog_sources.md), synced automatically from `Eipgen/Atomistic-Machine-Learning-for-Computational-Chemistry` via `scripts/sync_upstream.sh`. Never edit `data/catalog_sources.md` directly for upstream entries; add custom benchmarks to `studio/prds/benchmarks.prd.json` or `src/atomistic_studio/sims.py`.
-3. **Agent & Atlas Backward Compatibility**: Keep `python -m atlas build|check|search` operational and preserve `readme_sha256` in JSON exports.
-
-## Pull Request Checklist
-
-```bash
+```sh
+pip install -e ".[dev]"
 ruff check .
 pytest -q
-node --check studio/app.js
-node tests/test_web.cjs
-bash tests/test_sync.sh
+aql map --agent
+aql run quantum_dft --agent
 ```
 
-Wait for all CI checks (`core-fast`, `science-verifiers`, `web-and-browser`, `markdown-link-check`) before merging.
+## Sovereign Design Rules
+
+1. **Zero External Repo Dependencies/Links**: Every simulation kernel, benchmark, 3D scene, and documentation asset lives and executes inside `tun539/Atomistic-Quantum-Lab`.
+2. **Physics First & Oracle Parity**: New methods belong in `src/atomistic_lab/engines/` and must add an independent numerical check in `evidence/verify_science.py`.
+3. **Agent Token Discipline (`100x` Lean Context)**: Keep `AGENTS.md` `< 900 B`, keep `.aiignore` up to date, and route coding agents through `aql-mcp` or `aql <cmd> --agent`.
+4. **3D Studio & WebGL2 Fidelity**: Every new engine must export `scene3d` coordinates cleanly rendered in `studio/mol3d_webgl.js`.
+
+## GSoC 2027 & Research Project Tracks
+
+1. Differentiable Neural-XC DFT & Periodic Slater–Jastrow VMC Solvers
+2. Uncertainty-Guided uMLIP Distillation & Anharmonic Phonon Dispersion
+3. Open-Quantum Conical Intersection Tensor Networks & Driven Vibronic Spectra
+4. Polarizable Electrostatic QM/MM Protein–Ligand Binding (`1MBO` / mmCIF pipelines)

@@ -1,34 +1,562 @@
-'use strict';
-const {spawn}=require('node:child_process'),fs=require('node:fs'),http=require('node:http'),net=require('node:net'),os=require('node:os'),P=require('node:path');
-const M={html:'text/html',js:'text/javascript',css:'text/css',svg:'image/svg+xml',json:'application/json'},slp=ms=>new Promise(r=>setTimeout(r,ms)),ok=(c,m)=>{if(!c)throw new Error(m);};
-const a=process.argv,i0=a.indexOf('--studio-dir'),D=P.resolve(i0>-1?a[i0+1]:a[2]||P.resolve(__dirname,'..','_site')),bin=[process.env.CHROME_PATH,'/usr/bin/google-chrome','/usr/bin/chromium','/usr/bin/chromium-browser'].find(p=>p&&fs.existsSync(p));
-async function run(){
-if(!bin)process.exit(2);
-const srv=http.createServer((q,s)=>{const f=P.resolve(D,decodeURIComponent((q.url||'/').split('?')[0].replace(/^\/+/,'')||'index.html'));if(!f.startsWith(D)||!fs.existsSync(f))return s.writeHead(404).end();s.writeHead(200,{'Content-Type':(M[P.extname(f).slice(1)]||'application/octet-stream')+';charset=utf-8'});fs.createReadStream(f).pipe(s);});
-await new Promise(r=>srv.listen(0,'127.0.0.1',r));
-const pt=await new Promise((r,j)=>{const s=net.createServer();s.once('error',j);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(()=>r(p));});});
-const pf=fs.mkdtempSync(P.join(os.tmpdir(),'qas-')),ch=spawn(bin,['--headless=new',`--remote-debugging-port=${pt}`,`--user-data-dir=${pf}`,'--window-size=1366,900','--no-first-run','--disable-gpu',...(process.platform==='linux'?['--no-sandbox','--disable-dev-shm-usage']:[]),'about:blank'],{stdio:'ignore'});
-try{
-let wu;for(let i=0;i<100&&!wu;i++){try{wu=(await(await fetch(`http://127.0.0.1:${pt}/json/list`)).json()).find(t=>t.type==='page')?.webSocketDebuggerUrl;}catch{}if(!wu)await slp(200);}
-const ws=new WebSocket(wu);await new Promise((r,j)=>{ws.onopen=r;ws.onerror=j;});
-let n=0;const pd=new Map(),er=[];
-ws.onmessage=d=>{const m=JSON.parse(d.data),p=m.id&&pd.get(m.id),e=m.params?.entry;if(p){pd.delete(m.id);m.error?p.reject(new Error(m.error.message)):p.resolve(m.result);}else if(m.method==='Runtime.exceptionThrown'||(m.method==='Log.entryAdded'&&e?.level==='error'&&!/favicon/.test((e.url||'')+(e.text||''))))er.push(m);};
-const cdp=(m,p={})=>new Promise((r,j)=>{const id=++n;pd.set(id,{resolve:r,reject:j});ws.send(JSON.stringify({id,method:m,params:p}));}),ev=x=>cdp('Runtime.evaluate',{expression:x,returnByValue:true}).then(r=>r.result?.value),em=(w,h,d,m)=>cdp('Emulation.setDeviceMetricsOverride',{width:w,height:h,deviceScaleFactor:d,mobile:m});
-for(const m of'Page Runtime Log'.split(' '))await cdp(m+'.enable');
-await em(1366,900,1,false);
-await cdp('Page.navigate',{url:`http://127.0.0.1:${srv.address().port}/`});
-for(let w=0;w<40&&(await ev('document.readyState'))!=='complete';w++)await slp(50);
-const perf=await ev('$q=s=>[...document.querySelectorAll(s)],$i=x=>document.getElementById(x),$ov=()=>document.documentElement.scrollWidth<=document.documentElement.clientWidth+2,Math.round(performance.getEntriesByType("navigation")[0]?.domComplete||0)');
-ok((await ev('$q("#sim-pills button").map(b=>(b.click(),$q("#tab-sims svg").filter(z=>z.querySelector("path,rect")).length===2&&$q("#sim-kpis .kpi").length===4))')).every((v,_,k)=>k.length===8&&v),'Sims');
-for(const t of'sims atlas parity workspace'.split(' ')){await ev(`$i('t-${t}').click()`);await slp(60);ok(await ev('(()=>{const d=$i("mol3d-canvas").getContext("2d").getImageData(0,0,160,90).data,u=new Set();for(let i=0;i<d.length;i+=240)u.add((d[i]>>4)+","+(d[i+1]>>4)+","+(d[i+2]>>4));return $ov()&&u.size>=3})()'),t);}
-await ev('["t-atlas","btn-all","btn-group"].forEach(i=>$i(i).click())');await slp(80);
-const tx=await ev('({all:$q("#atlas-list article").length,grp:$q("#atlas-list .sec-hd").length,pills:$q("#taxonomy-strip button").length})');
-ok(tx.all>=150&&tx.grp>=10&&tx.pills>=10,'Tax');
-await em(390,844,2,true);await slp(50);
-ok(await ev('$ov()'),'Mobile');
-await ev('$i("btn-tour").click()');await slp(220);
-ok(String(await ev('$i("ws-count").textContent')).startsWith('1 packet')&&!er.length,'Tour');
-console.log(`Chrome E2E PASSED | domComplete=${perf}ms | cards=${tx.all} secs=${tx.grp} | 8 sims & 4 tabs | Errors=0`);ws.close();
-}finally{try{ch.kill();}catch{}srv.close();try{fs.rmSync(pf,{recursive:true,force:true});}catch{}}
+#!/usr/bin/env node
+/**
+ * Live headless Chrome CDP E2E verifier for Atomistic Quantum Lab (`_site/`).
+ * Uses only Node built-ins (http, fs, path, net, crypto, child_process) — zero npm dependencies.
+ * Verifies WebGL2 hardware rendering, --disable-webgl 2D fallback, all 4 pages,
+ * interactive controls, mobile layout, zero console/runtime errors, and strict URL allowlisting.
+ */
+"use strict";
+
+const http = require("http");
+const fs = require("fs");
+const path = require("path");
+const os = require("os");
+const net = require("net");
+const crypto = require("crypto");
+const { spawn } = require("child_process");
+
+const ROOT = path.resolve(__dirname, "..");
+const SITE_DIR = path.join(ROOT, "_site");
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".json": "application/json; charset=utf-8",
+  ".txt": "text/plain; charset=utf-8",
+  ".csv": "text/csv; charset=utf-8",
+  ".bib": "application/x-bibtex; charset=utf-8",
+  ".xml": "application/xml; charset=utf-8",
+  ".zip": "application/zip"
+};
+
+const ALLOWED_EXTERNAL_PREFIXES = [
+  "https://github.com/tun539/Atomistic-Quantum-Lab",
+  "https://tun539.github.io/Atomistic-Quantum-Lab",
+  "http://www.w3.org/2000/svg",
+  "http://www.sitemaps.org/schemas/sitemap/0.9"
+];
+
+function findChromeBinary() {
+  const candidates = [
+    process.env.CHROME_BIN,
+    process.env.CHROMIUM_BIN,
+    "/usr/bin/google-chrome",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+    "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+  ].filter(Boolean);
+
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  throw new Error("No Chrome/Chromium binary found. Set CHROME_BIN.");
 }
-run().catch(e=>{console.error(e);process.exit(1);});
+
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.unref();
+    srv.on("error", reject);
+    srv.listen(0, "127.0.0.1", () => {
+      const { port } = srv.address();
+      srv.close(() => resolve(port));
+    });
+  });
+}
+
+function startStaticServer() {
+  return new Promise((resolve, reject) => {
+    const server = http.createServer((req, res) => {
+      const urlPath = (req.url || "/").split("?")[0];
+      const rel = urlPath === "/" ? "index.html" : urlPath.replace(/^\/+/, "");
+      const filePath = path.resolve(SITE_DIR, rel);
+      if (!filePath.startsWith(SITE_DIR) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
+        res.writeHead(404);
+        res.end("Not found");
+        return;
+      }
+      const ext = path.extname(filePath).toLowerCase();
+      res.writeHead(200, { "Content-Type": MIME[ext] || "application/octet-stream" });
+      fs.createReadStream(filePath).pipe(res);
+    });
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      resolve({ server, port: server.address().port });
+    });
+  });
+}
+
+/* Minimal RFC6455 WebSocket client over built-in net.Socket for Chrome CDP */
+class RawWsClient {
+  constructor(wsUrl) {
+    this.url = new URL(wsUrl);
+    this.socket = null;
+    this.buf = Buffer.alloc(0);
+    this.msgId = 1;
+    this.pending = new Map();
+    this.events = [];
+  }
+
+  connect() {
+    return new Promise((resolve, reject) => {
+      const port = Number(this.url.port) || 80;
+      const host = this.url.hostname;
+      const key = crypto.randomBytes(16).toString("base64");
+      const sock = net.createConnection({ host, port });
+      this.socket = sock;
+
+      let upgraded = false;
+      sock.on("error", (err) => {
+        if (!upgraded) reject(err);
+      });
+
+      sock.on("connect", () => {
+        const req = [
+          `GET ${this.url.pathname}${this.url.search} HTTP/1.1`,
+          `Host: ${host}:${port}`,
+          "Upgrade: websocket",
+          "Connection: Upgrade",
+          `Sec-WebSocket-Key: ${key}`,
+          "Sec-WebSocket-Version: 13",
+          "",
+          ""
+        ].join("\r\n");
+        sock.write(req);
+      });
+
+      sock.on("data", (chunk) => {
+        this.buf = Buffer.concat([this.buf, chunk]);
+        if (!upgraded) {
+          const idx = this.buf.indexOf("\r\n\r\n");
+          if (idx === -1) return;
+          upgraded = true;
+          this.buf = this.buf.subarray(idx + 4);
+          resolve();
+        }
+        this._drainFrames();
+      });
+    });
+  }
+
+  _drainFrames() {
+    while (this.buf.length >= 2) {
+      const b0 = this.buf[0];
+      const b1 = this.buf[1];
+      const opcode = b0 & 0x0f;
+      const masked = (b1 & 0x80) !== 0;
+      let len = b1 & 0x7f;
+      let off = 2;
+
+      if (len === 126) {
+        if (this.buf.length < 4) return;
+        len = this.buf.readUInt16BE(2);
+        off = 4;
+      } else if (len === 127) {
+        if (this.buf.length < 10) return;
+        len = Number(this.buf.readBigUInt64BE(2));
+        off = 10;
+      }
+
+      const maskLen = masked ? 4 : 0;
+      if (this.buf.length < off + maskLen + len) return;
+
+      let payload = this.buf.subarray(off + maskLen, off + maskLen + len);
+      if (masked) {
+        const mask = this.buf.subarray(off, off + 4);
+        const unmasked = Buffer.alloc(len);
+        for (let i = 0; i < len; i++) unmasked[i] = payload[i] ^ mask[i % 4];
+        payload = unmasked;
+      }
+      this.buf = this.buf.subarray(off + maskLen + len);
+
+      if (opcode === 0x08) {
+        this.close();
+        return;
+      }
+      if (opcode === 0x09) {
+        this._sendFrame(0x0a, payload);
+        continue;
+      }
+      if (opcode === 0x01) {
+        const msg = JSON.parse(payload.toString("utf8"));
+        if (msg.id && this.pending.has(msg.id)) {
+          const { resolve, reject } = this.pending.get(msg.id);
+          this.pending.delete(msg.id);
+          if (msg.error) reject(new Error(msg.error.message || JSON.stringify(msg.error)));
+          else resolve(msg.result);
+        } else if (msg.method) {
+          this.onEvent(msg);
+        }
+      }
+    }
+  }
+
+  onEvent(_msg) {}
+
+  _sendFrame(opcode, data) {
+    const payload = Buffer.isBuffer(data) ? data : Buffer.from(String(data), "utf8");
+    const len = payload.length;
+    const mask = crypto.randomBytes(4);
+    let header;
+    if (len < 126) {
+      header = Buffer.alloc(6);
+      header[0] = 0x80 | opcode;
+      header[1] = 0x80 | len;
+      mask.copy(header, 2);
+    } else if (len < 65536) {
+      header = Buffer.alloc(8);
+      header[0] = 0x80 | opcode;
+      header[1] = 0x80 | 126;
+      header.writeUInt16BE(len, 2);
+      mask.copy(header, 4);
+    } else {
+      header = Buffer.alloc(14);
+      header[0] = 0x80 | opcode;
+      header[1] = 0x80 | 127;
+      header.writeBigUInt64BE(BigInt(len), 2);
+      mask.copy(header, 10);
+    }
+    const masked = Buffer.alloc(len);
+    for (let i = 0; i < len; i++) masked[i] = payload[i] ^ mask[i % 4];
+    this.socket.write(Buffer.concat([header, masked]));
+  }
+
+  send(method, params = {}) {
+    return new Promise((resolve, reject) => {
+      const id = this.msgId++;
+      this.pending.set(id, { resolve, reject });
+      this._sendFrame(0x01, JSON.stringify({ id, method, params }));
+    });
+  }
+
+  close() {
+    try {
+      if (this.socket) this.socket.destroy();
+    } catch (_e) {}
+  }
+}
+
+async function fetchJson(url) {
+  return new Promise((resolve, reject) => {
+    http.get(url, (res) => {
+      let body = "";
+      res.on("data", (c) => { body += c; });
+      res.on("end", () => {
+        try { resolve(JSON.parse(body)); }
+        catch (err) { reject(err); }
+      });
+    }).on("error", reject);
+  });
+}
+
+async function launchChrome(chromeBin, debugPort, disableWebgl) {
+  const userDir = fs.mkdtempSync(path.join(os.tmpdir(), "aql-chrome-"));
+  const args = [
+    `--remote-debugging-port=${debugPort}`,
+    `--user-data-dir=${userDir}`,
+    "--headless=new",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-gpu-sandbox",
+    "--no-sandbox",
+    "--disable-dev-shm-usage",
+    "--window-size=1366,900",
+    "about:blank"
+  ];
+  if (disableWebgl) {
+    args.push("--disable-webgl", "--disable-webgl2");
+  } else {
+    args.push(
+      "--enable-webgl",
+      "--ignore-gpu-blocklist",
+      "--use-gl=angle",
+      "--use-angle=swiftshader",
+      "--enable-unsafe-swiftshader"
+    );
+  }
+
+  const proc = spawn(chromeBin, args, { stdio: ["ignore", "ignore", "pipe"] });
+  let errBuf = "";
+  proc.stderr.on("data", (d) => {
+    if (errBuf.length < 4000) errBuf += d.toString();
+  });
+  let targets = null;
+  for (let i = 0; i < 120; i++) {
+    await new Promise((r) => setTimeout(r, 150));
+    try {
+      const list = await fetchJson(`http://127.0.0.1:${debugPort}/json/list`);
+      const page = list.find((t) => t.type === "page");
+      if (page && page.webSocketDebuggerUrl) {
+        targets = page;
+        break;
+      }
+    } catch (_e) {}
+  }
+  if (!targets) {
+    proc.kill();
+    throw new Error("Chrome CDP endpoint failed to respond: " + errBuf.trim());
+  }
+  return { proc, page: targets, userDir };
+}
+
+async function evalJs(ws, expression) {
+  const res = await ws.send("Runtime.evaluate", {
+    expression: `(async () => { ${expression} })()`,
+    awaitPromise: true,
+    returnByValue: true
+  });
+  if (res.exceptionDetails) {
+    throw new Error("JS exception: " + JSON.stringify(res.exceptionDetails));
+  }
+  return res.result ? res.result.value : undefined;
+}
+
+async function waitLoaded(ws) {
+  for (let i = 0; i < 40; i++) {
+    const ready = await evalJs(ws, "return document.readyState;");
+    if (ready === "complete") break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  await new Promise((r) => setTimeout(r, 260));
+}
+
+function assert(cond, msg) {
+  if (!cond) throw new Error("ASSERTION FAILED: " + msg);
+}
+
+function isAllowedUrl(u) {
+  const clean = u.replace(/[.,;:)}\]]+$/, "");
+  return ALLOWED_EXTERNAL_PREFIXES.some((p) => clean.startsWith(p));
+}
+
+function checkStaticArtifacts() {
+  const reqFiles = [
+    "index.html",
+    "methods.html",
+    "structure.html",
+    "evidence.html",
+    "llms.txt",
+    "llms-full.txt",
+    "catalog.json",
+    "catalog.csv",
+    "catalog.bib",
+    "robots.txt",
+    "sitemap.xml",
+    "build-info.json",
+    "atomistic-quantum-lab-offline.zip"
+  ];
+  for (const f of reqFiles) {
+    const p = path.join(SITE_DIR, f);
+    assert(fs.existsSync(p), `Missing _site/${f}`);
+    assert(fs.statSync(p).size > 20, `Empty _site/${f}`);
+  }
+
+  const urlRe = /https?:\/\/[^\s'"<>\\)]+/gi;
+  for (const f of ["index.html", "methods.html", "structure.html", "evidence.html", "llms.txt", "llms-full.txt", "catalog.json", "catalog.bib", "sitemap.xml", "robots.txt"]) {
+    const txt = fs.readFileSync(path.join(SITE_DIR, f), "utf8");
+    const matches = txt.match(urlRe) || [];
+    for (const m of matches) {
+      assert(isAllowedUrl(m), `Unauthorized external URL '${m}' found in _site/${f}`);
+    }
+  }
+}
+
+async function checkMobileWidth(ws, label) {
+  await ws.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await new Promise((r) => setTimeout(r, 120));
+  const overflow = await evalJs(ws, "return document.documentElement.scrollWidth - window.innerWidth;");
+  assert(overflow <= 2, `Mobile horizontal overflow on ${label}: ${overflow}px`);
+  await ws.send("Emulation.setDeviceMetricsOverride", { width: 1366, height: 900, deviceScaleFactor: 1, mobile: false });
+}
+
+async function runSuite(chromeBin, baseUrl, disableWebgl) {
+  const debugPort = await getFreePort();
+  const { proc, page, userDir } = await launchChrome(chromeBin, debugPort, disableWebgl);
+  const ws = new RawWsClient(page.webSocketDebuggerUrl);
+  const errors = [];
+
+  try {
+    await ws.connect();
+    await ws.send("Page.enable");
+    await ws.send("Runtime.enable");
+    await ws.send("Log.enable");
+    await ws.send("Emulation.setDeviceMetricsOverride", {
+      width: 1366,
+      height: 900,
+      deviceScaleFactor: 1,
+      mobile: false
+    });
+
+    ws.onEvent = (msg) => {
+      if (msg.method === "Runtime.exceptionThrown") {
+        errors.push("Runtime.exceptionThrown: " + JSON.stringify(msg.params.exceptionDetails));
+      } else if (msg.method === "Log.entryAdded" && msg.params && msg.params.entry && msg.params.entry.level === "error") {
+        errors.push("Console error: " + msg.params.entry.text);
+      } else if (msg.method === "Runtime.consoleAPICalled" && msg.params && msg.params.type === "error") {
+        errors.push("Console.error: " + JSON.stringify(msg.params.args));
+      }
+    };
+
+    // 1. Page 1: index.html
+    await ws.send("Page.navigate", { url: `${baseUrl}/index.html` });
+    await waitLoaded(ws);
+
+    const idxInfo = await evalJs(ws, `
+      const c = document.getElementById("scene3d");
+      const mode = document.getElementById("vp-mode-label").textContent;
+      const tris = document.getElementById("vp-tri-label").textContent;
+      const tabs = document.querySelectorAll("[data-engine]").length;
+      const svgs = document.querySelectorAll("#chart-primary svg, #chart-secondary svg").length;
+      const dataLen = c.toDataURL().length;
+      return { w: c.width, h: c.height, mode, tris, tabs, svgs, dataLen };
+    `);
+
+    assert(idxInfo.w > 200 && idxInfo.h > 200, `scene3d too small: ${idxInfo.w}x${idxInfo.h}`);
+    assert(idxInfo.tabs === 7, `Expected 7 engines, got ${idxInfo.tabs}`);
+    assert(idxInfo.svgs === 2, `Expected 2 SVG charts, got ${idxInfo.svgs}`);
+    assert(!/^0\s+tris/.test(idxInfo.tris), `Zero 3D triangles rendered (${idxInfo.tris})`);
+    assert(idxInfo.dataLen > 1200, `scene3d canvas appears blank (dataURL len=${idxInfo.dataLen})`);
+    if (disableWebgl) {
+      assert(idxInfo.mode.includes("2D"), `Expected 2D fallback mode, got ${idxInfo.mode}`);
+    }
+
+    // Switch through all 7 engines and move slider
+    const engineSwitchOk = await evalJs(ws, `
+      const btns = Array.from(document.querySelectorAll("[data-engine]"));
+      const titles = [];
+      for (const b of btns) {
+        b.click();
+        await new Promise(r => setTimeout(r, 35));
+        const slider = document.querySelector("#param-list input[type='range']");
+        if (slider) {
+          slider.value = slider.max;
+          slider.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        titles.push(document.getElementById("engine-title").textContent);
+      }
+      return titles;
+    `);
+    assert(engineSwitchOk.length === 7, "Engine switching did not traverse all 7 engines");
+
+    // Test Okabe-Ito, EN/VI, and Ctrl+K command palette
+    const uiRes = await evalJs(ws, `
+      document.getElementById("aql-btn-okabe").click();
+      const okAttr = document.documentElement.getAttribute("data-palette");
+      document.getElementById("aql-btn-lang").click();
+      const langAttr = document.documentElement.getAttribute("lang");
+      document.getElementById("aql-btn-cmd").click();
+      const cmdOpen = document.getElementById("aql-cmd-modal").classList.contains("is-open");
+      document.getElementById("aql-cmd-close").click();
+      document.getElementById("aql-btn-okabe").click();
+      document.getElementById("aql-btn-lang").click();
+      return { okAttr, langAttr, cmdOpen };
+    `);
+    assert(uiRes.okAttr === "okabe", "Okabe-Ito switch failed");
+    assert(uiRes.langAttr === "vi", "EN/VI language switch failed");
+    assert(uiRes.cmdOpen, "Quick jump command palette did not open");
+
+    // Click #btn-tour & confirm SHA-256 packet saved
+    const tourRes = await evalJs(ws, `
+      document.getElementById("btn-tour").click();
+      await new Promise(r => setTimeout(r, 150));
+      const open = document.getElementById("tour-banner").classList.contains("is-open");
+      const pkts = JSON.parse(localStorage.getItem("aql-packets") || "[]");
+      return { open, count: pkts.length, shaLen: pkts[0] ? pkts[0].sha256.length : 0 };
+    `);
+    assert(tourRes.open, "Guided tour banner did not open");
+    assert(tourRes.count >= 1 && tourRes.shaLen === 64, "Guided tour did not save SHA-256 evidence packet");
+    await checkMobileWidth(ws, "index.html");
+
+    // 2. Page 2: methods.html
+    if (!disableWebgl) {
+      await ws.send("Page.navigate", { url: `${baseUrl}/methods.html` });
+      await waitLoaded(ws);
+      const mInfo = await evalJs(ws, `
+        const cards = document.querySelectorAll(".blueprint-card").length;
+        const cbs = Array.from(document.querySelectorAll(".js-compare")).slice(0, 2);
+        cbs.forEach(c => { c.checked = true; c.dispatchEvent(new Event("change", { bubbles: true })); });
+        const cmpRows = document.querySelectorAll("#compare-body table tbody tr").length;
+        const badLinks = Array.from(document.querySelectorAll("a[href]"))
+          .map(a => a.getAttribute("href"))
+          .filter(h => /^https?:/i.test(h) && !h.startsWith("https://github.com/tun539/Atomistic-Quantum-Lab") && !h.startsWith("https://tun539.github.io/Atomistic-Quantum-Lab"));
+        return { cards, cmpRows, badLinks };
+      `);
+      assert(mInfo.cards === 186, `Expected 186 method cards, got ${mInfo.cards}`);
+      assert(mInfo.cmpRows >= 4, "Side-by-side compare table did not populate");
+      assert(mInfo.badLinks.length === 0, `Forbidden outbound links on methods.html: ${mInfo.badLinks.join(",")}`);
+      await checkMobileWidth(ws, "methods.html");
+    }
+
+    // 3. Page 3: structure.html
+    await ws.send("Page.navigate", { url: `${baseUrl}/structure.html` });
+    await waitLoaded(ws);
+    const sInfo = await evalJs(ws, `
+      const c = document.getElementById("struct3d");
+      const mboRes = document.getElementById("struct-res-count").textContent;
+      const cmap = document.querySelectorAll("#contact-map svg rect").length;
+      const slider = document.getElementById("qmmm-radius");
+      slider.value = "7.5";
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+      const radText = document.getElementById("qmmm-radius-val").textContent;
+      document.querySelector('[data-struct="1UBQ"]').click();
+      await new Promise(r => setTimeout(r, 80));
+      const ubqRes = document.getElementById("struct-res-count").textContent;
+      return { mboRes, ubqRes, radText, cmap, dataLen: c.toDataURL().length };
+    `);
+    assert(sInfo.mboRes === "153", `Expected 153 residues for 1MBO, got ${sInfo.mboRes}`);
+    assert(sInfo.ubqRes === "76", `Expected 76 residues for 1UBQ, got ${sInfo.ubqRes}`);
+    assert(sInfo.radText.includes("7.50"), `QM/MM radius slider did not update (${sInfo.radText})`);
+    assert(sInfo.cmap > 20, "Contact map did not render");
+    assert(sInfo.dataLen > 1200, "struct3d canvas appears blank");
+    await checkMobileWidth(ws, "structure.html");
+
+    // 4. Page 4: evidence.html
+    if (!disableWebgl) {
+      await ws.send("Page.navigate", { url: `${baseUrl}/evidence.html` });
+      await waitLoaded(ws);
+      const eInfo = await evalJs(ws, `
+        const oracles = document.querySelectorAll("#oracle-tbody tr").length;
+        const copilot = document.getElementById("copilot-output").textContent.length;
+        const vault = document.querySelectorAll("#vault-tbody tr").length;
+        return { oracles, copilot, vault };
+      `);
+      assert(eInfo.oracles === 8, `Expected 8 oracle rows, got ${eInfo.oracles}`);
+      assert(eInfo.copilot > 40, "AI Copilot recommendation output missing");
+      assert(eInfo.vault >= 1, "SHA-256 evidence vault empty after tour");
+      await checkMobileWidth(ws, "evidence.html");
+    }
+
+    assert(errors.length === 0, `Console/runtime errors detected:\n${errors.join("\n")}`);
+    return { mode: idxInfo.mode, tris: idxInfo.tris, errors: 0 };
+  } finally {
+    ws.close();
+    proc.kill();
+    try {
+      fs.rmSync(userDir, { recursive: true, force: true });
+    } catch (_e) {}
+  }
+}
+
+async function main() {
+  checkStaticArtifacts();
+  const chromeBin = findChromeBinary();
+  const { server, port } = await startStaticServer();
+  const baseUrl = `http://127.0.0.1:${port}`;
+  try {
+    const rWebgl = await runSuite(chromeBin, baseUrl, false);
+    const r2d = await runSuite(chromeBin, baseUrl, true);
+    console.log(JSON.stringify({ ok: true, webglPass: rWebgl, fallback2dPass: r2d }, null, 2));
+  } finally {
+    server.close();
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

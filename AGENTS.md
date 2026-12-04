@@ -1,12 +1,7 @@
-# Agent Contract (<900B, 100x token cut)
-
-NEVER read `README.md`, `data/`, `studio/`, or `llms.txt` (182-model `Eipgen` 2026-10-23 tables & SPA live there). Use `qas --agent`, `qas-mcp`, or `docs/COPILOT_MCP.md`:
-- `qas map --agent`: repo index (`sims`, `oracles`, `cmds`, `files`)
-- `qas taxonomy --agent`: 7 categories + 16 subsections + counts
-- `qas search "<q>" --section "<s>" --limit 5 --agent`: O(1) MLIP search
-- `qas sim <id> --agent`: run 1 of 8 quantum/MLIP/electrochem sims
-- `qas recommend --system qmmm --agent`: map system to sim + 7 oracles
-- `qas check --agent` / `python -m atlas check`: validate `data/catalog_sources.md`
-- `python evidence/verify_science.py`: run 7 external scientific oracles
-
-Rules: core in `src/atomistic_studio/`; Eipgen syncs write `data/` only; run `ruff check . && pytest -q && node tests/test_web.cjs`.
+# Atomistic Quantum Lab — Agent Map (<900 B)
+Do NOT grep `data/`, `studio/`, or `evidence/fixtures/` first. Use MCP or `--agent` JSON (100x fewer tokens).
+- MCP: `aql-mcp` (`python -m atomistic_lab.mcp_server`) -> `repo_map`, `engines`, `run_engine`, `search_blueprints`, `recommend_workflow`, `audit_suite`.
+- CLI: `aql map --agent`, `aql engines --agent`, `aql run quantum_dft --agent`, `aql search equivariant --agent`, `aql recommend battery --agent`.
+- 7 Engines (`src/atomistic_lab/engines/`): `quantum_dft`, `force_fields`, `sqm_vibronic`, `coarse_grained`, `enhanced_sampling`, `qmmm_bio`, `catalysis_kinetics`.
+- 7 Oracles (`evidence/verify_science.py`): ASE, PySCF, QuTiP, pymatgen, RDKit, Biopython (`1MBO`+`1UBQ`), PyBaMM.
+- Verify: `ruff check . && pytest -q && node tests/test_web.cjs && python scripts/build_site.py --out _site`
